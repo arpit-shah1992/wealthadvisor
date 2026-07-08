@@ -2,3 +2,7 @@ google-adk
 python-dotenv
 mcp
 pytrends
+python-docx
+pypdf
+chromadb
+langchain-text-splitters
