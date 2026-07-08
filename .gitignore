@@ -1,0 +1,11 @@
+# Ignore python cache files
+__pycache__/
+*.pyc
+
+# Ignore environment variables and API keys
+.env
+.env.local
+
+# Ignore virtual environments if you made one
+venv/
+.venv/
