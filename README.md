@@ -25,6 +25,19 @@ A private, locally-hosted Retrieval-Augmented Generation (RAG) agent powered by 
 - Automatic document indexing
 - Built-in error handling
 
+## Wealth Management Advisory Agent
+
+This repository now includes `agent.py`, a small Wealth Management Advisory Agent (`wealth_co_pilot`) built with Google ADK. It demonstrates how to wire simple, secure tools into an ADK `Agent` for internal-use advisory workflows. The agent provides two example tools:
+- `get_client_profile(client_id)` — fetches a client's CRM-like profile (mock data included).
+- `get_target_allocation(risk_profile)` — returns approved model portfolio allocations.
+
+Run the advisory agent directly with:
+
+```bash
+python agent.py
+```
+
+The agent is intended as an example integration and uses simulated/mock client data inside `agent.py`.
 ## Installation
 
 ### Prerequisites

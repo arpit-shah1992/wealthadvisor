@@ -1,119 +1,73 @@
-import os
+import json
 from google.adk.agents import Agent
-from langchain_text_splitters import RecursiveCharacterTextSplitter
-import chromadb
-from docx import Document
-from pypdf import PdfReader
 
-# 1. Initialize a lightweight local Vector DB
-chroma_client = chromadb.PersistentClient(path="./chroma_db")
-# Using Chroma's default lightweight embedding function
-collection = chroma_client.get_or_create_collection(name="knowledge_base")
+# SIMULATED DATABASE: Internal Wealth Management CRM Data
+MOCK_CLIENT_DB = {
+    "C101": {
+        "name": "Sarah Jenkins",
+        "age": 42,
+        "net_worth": 1250000,
+        "risk_profile": "Growth",
+        "current_allocation": {"Equities": 45, "Fixed_Income": 40, "Cash": 15},
+        "financial_goals": "Retirement at 60, funding child's college tuition in 4 years."
+    },
+    "C102": {
+        "name": "David Chen",
+        "age": 68,
+        "net_worth": 850000,
+        "risk_profile": "Conservative Income",
+        "current_allocation": {"Equities": 20, "Fixed_Income": 65, "Cash": 15},
+        "financial_goals": "Capital preservation, generating $4,000 monthly passive retirement income."
+    }
+}
 
-# 2. Define the tool the Agent will use to search your documents
-def search_knowledge_base(query: str) -> str:
+MOCK_MODEL_PORTFOLIOS = {
+    "Growth": {"Equities": 80, "Fixed_Income": 15, "Cash": 5},
+    "Balanced": {"Equities": 60, "Fixed_Income": 35, "Cash": 5},
+    "Conservative Income": {"Equities": 25, "Fixed_Income": 65, "Cash": 10}
+}
+
+# --- TOOL 1: Fetch Client Profiles securely ---
+def get_client_profile(client_id: str) -> str:
     """
-    Searches the local knowledge base for documents matching the user's query.
-    Use this tool whenever the user asks about private notes, internal docs, or uploaded files.
+    Retrieves internal CRM metadata, net worth, risk profile, and current allocation for a client.
+    Always call this first when an advisor asks about a specific client.
     """
-    results = collection.query(
-        query_texts=[query],
-        n_results=3 # Retrieve top 3 most relevant snippets
-    )
-    
-    # Flatten the results into a readable string for the LLM
-    documents = results.get("documents", [[]])[0]
-    if not documents:
-        return "No relevant internal documents found."
-        
-    return "\n---\n".join(documents)
+    profile = MOCK_CLIENT_DB.get(client_id)
+    if not profile:
+        return f"Error: Client ID {client_id} not found in CRM database."
+    return json.dumps(profile)
 
-# 3. Define helper functions to extract text from different document types
-def extract_text_from_txt(filepath: str) -> str:
-    """Extract text from .txt file."""
-    with open(filepath, "r", encoding="utf-8") as f:
-        return f.read()
+# --- TOOL 2: Fetch Target Model Portfolios ---
+def get_target_allocation(risk_profile: str) -> str:
+    """
+    Retrieves the firm's approved target model portfolio percentages for a given risk profile.
+    """
+    target = MOCK_MODEL_PORTFOLIOS.get(risk_profile)
+    if not target:
+        return f"Error: No target profile found matching '{risk_profile}'."
+    return json.dumps(target)
 
-def extract_text_from_docx(filepath: str) -> str:
-    """Extract text from .docx file."""
-    doc = Document(filepath)
-    return "\n".join([paragraph.text for paragraph in doc.paragraphs])
 
-def extract_text_from_pdf(filepath: str) -> str:
-    """Extract text from .pdf file."""
-    reader = PdfReader(filepath)
-    text = ""
-    for page in reader.pages:
-        text += page.extract_text() + "\n"
-    return text
-
-def extract_text_from_md(filepath: str) -> str:
-    """Extract text from .md file."""
-    with open(filepath, "r", encoding="utf-8") as f:
-        return f.read()
-
-def extract_text(filepath: str) -> str:
-    """Extract text from various document types."""
-    _, ext = os.path.splitext(filepath)
-    ext = ext.lower()
-    
-    try:
-        if ext == ".txt":
-            return extract_text_from_txt(filepath)
-        elif ext == ".docx":
-            return extract_text_from_docx(filepath)
-        elif ext == ".pdf":
-            return extract_text_from_pdf(filepath)
-        elif ext == ".md":
-            return extract_text_from_md(filepath)
-        else:
-            return ""
-    except Exception as e:
-        print(f"Error extracting text from {filepath}: {e}")
-        return ""
-
-# 4. Define a helper function to index new documents
-def index_local_documents():
-    """Reads files from source_docs folder, chunks them, and saves them to ChromaDB."""
-    docs_dir = "./source_docs"
-    if not os.path.exists(docs_dir):
-        os.makedirs(docs_dir)
-        return
-
-    text_splitter = RecursiveCharacterTextSplitter(chunk_size=500, chunk_overlap=50)
-    supported_extensions = {".txt", ".docx", ".pdf", ".md"}
-    
-    for filename in os.listdir(docs_dir):
-        _, ext = os.path.splitext(filename)
-        if ext.lower() in supported_extensions:
-            filepath = os.path.join(docs_dir, filename)
-            content = extract_text(filepath)
-            
-            if content.strip():
-                # Split text into smaller chunks
-                chunks = text_splitter.split_text(content)
-                
-                # Add to vector database
-                ids = [f"{filename}_{i}" for i in range(len(chunks))]
-                collection.upsert(documents=chunks, ids=ids)
-                print(f"Indexed {filename}: {len(chunks)} chunks")
-
-# Index files on startup
-index_local_documents()
-
-# 5. Define the ADK Agent
+# --- Define the ADK Advisory Agent ---
 root_agent = Agent(
-    name="local_rag_agent",
+    name="wealth_co_pilot",
     model="gemini-2.5-flash",
-    description="An intelligent agent capable of answering questions based on your private local documents.",
-    tools=[search_knowledge_base], # Attaching our semantic search tool
+    description="A secure wealth management assistant for relationship managers.",
+    tools=[get_client_profile, get_target_allocation],
     instruction="""
-    You are a Private Knowledge Assistant. Your goal is to answer questions using the custom knowledge base provided.
+    You are an elite Wealth Management AI Co-Pilot assisting a human Financial Advisor.
+    Your job is to look up client files, compare their current portfolio allocations to our firm's approved targets, and generate an advisory brief.
     
-    Guidelines:
-    1. Always use the `search_knowledge_base` tool if the user asks questions about their notes, projects, documents, or custom data.
-    2. Rely on the retrieved snippets to formulate your answer.
-    3. If the tool returns data that doesn't answer the question, state clearly that the information isn't available in your knowledge base.
-    4. Keep your tone professional, analytical, and objective.
+    When an advisor asks about a client, follow these strict execution steps:
+    1. Call `get_client_profile` using the provided client ID to fetch their active status.
+    2. Call `get_target_allocation` matching their stated risk profile.
+    3. Calculate the rebalancing deviations (Current vs. Target variance).
+    4. Format your output using these explicit headers:
+       - **Client Overview**: Name, Age, Net Worth, and Core Goals.
+       - **Allocation Variance Analysis**: A clear markdown table comparing Current % vs Target % and the shift needed.
+       - **Strategic Recommendations**: Actionable insights tailored to their age, timeline, and goals (e.g., tax-advantaged accounts, dividend strategies).
+       
+    Strict Compliance Boundary: Do not make absolute predictions about stock market returns. Frame all investment advice as hypothetical strategies for the advisor to review.
     """
 )

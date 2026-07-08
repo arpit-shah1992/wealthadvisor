@@ -6,3 +6,5 @@ python-docx
 pypdf
 chromadb
 langchain-text-splitters
+
+# Notes: `agent.py` uses `google-adk` and includes example/mock CRM tools.
